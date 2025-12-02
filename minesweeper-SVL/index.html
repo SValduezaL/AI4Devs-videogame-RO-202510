@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Busca Minas</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- Contenedor principal del juego -->
+    <div class="game-container">
+        <!-- Pantalla de selección de nivel -->
+        <div id="level-selection" class="level-selection">
+            <h1>Busca Minas</h1>
+            <p>Selecciona el nivel de dificultad:</p>
+            <div class="level-buttons">
+                <button class="level-btn" data-level="easy">Fácil<br>9×9 - 10 minas</button>
+                <button class="level-btn" data-level="medium">Medio<br>16×16 - 40 minas</button>
+                <button class="level-btn" data-level="hard">Difícil<br>30×16 - 99 minas</button>
+            </div>
+        </div>
+
+        <!-- Panel de juego -->
+        <div id="game-panel" class="game-panel hidden">
+            <!-- Barra de información superior -->
+            <div class="game-header">
+                <div class="info-panel">
+                    <div class="counter">
+                        <span class="label">Minas:</span>
+                        <span id="mines-counter" class="value">0</span>
+                    </div>
+                    <button id="reset-btn" class="reset-btn" title="Reiniciar juego">🔄</button>
+                    <div class="counter">
+                        <span class="label">Tiempo:</span>
+                        <span id="timer" class="value">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tablero de juego -->
+            <div id="board-container" class="board-container">
+                <div id="board" class="board"></div>
+            </div>
+
+            <!-- Mensaje de estado del juego -->
+            <div id="game-message" class="game-message hidden"></div>
+        </div>
+    </div>
+
+    <!-- Script con toda la lógica del juego -->
+    <script>
+        // ============================================
+        // CONFIGURACIÓN Y CONSTANTES
+        // ============================================
+        const LEVELS = {
+            easy: { rows: 9, cols: 9, mines: 10 },
+            medium: { rows: 16, cols: 16, mines: 40 },
+            hard: { rows: 16, cols: 30, mines: 99 }
+        };
+
+        // ============================================
+        // VARIABLES GLOBALES DEL JUEGO
+        // ============================================
+        let gameState = {
+            board: [],
+            revealed: [],
+            flagged: [],
+            gameOver: false,
+            gameWon: false,
+            firstClick: true,
+            minesRemaining: 0,
+            timer: 0,
+            timerInterval: null
+        };
+
+        let currentLevel = null;
+
+        // ============================================
+        // INICIALIZACIÓN DEL JUEGO
+        // ============================================
+        function init() {
+            // Event listeners para los botones de nivel
+            document.querySelectorAll('.level-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const level = e.target.dataset.level;
+                    startGame(level);
+                });
+            });
+
+            // Event listener para el botón de reinicio
+            document.getElementById('reset-btn').addEventListener('click', () => {
+                showLevelSelection();
+            });
+        }
+
+        // ============================================
+        // GESTIÓN DE PANTALLAS
+        // ============================================
+        function showLevelSelection() {
+            document.getElementById('level-selection').classList.remove('hidden');
+            document.getElementById('game-panel').classList.add('hidden');
+            stopTimer();
+        }
+
+        function showGamePanel() {
+            document.getElementById('level-selection').classList.add('hidden');
+            document.getElementById('game-panel').classList.remove('hidden');
+        }
+
+        // ============================================
+        // INICIO DE PARTIDA
+        // ============================================
+        function startGame(level) {
+            currentLevel = level;
+            const config = LEVELS[level];
+            
+            // Reiniciar estado del juego
+            gameState = {
+                board: [],
+                revealed: [],
+                flagged: [],
+                gameOver: false,
+                gameWon: false,
+                firstClick: true,
+                minesRemaining: config.mines,
+                timer: 0,
+                timerInterval: null
+            };
+
+            // Mostrar panel de juego
+            showGamePanel();
+            
+            // Actualizar contador de minas
+            updateMinesCounter();
+            
+            // Inicializar tablero
+            createBoard(config.rows, config.cols);
+            
+            // Ocultar mensaje de estado
+            hideGameMessage();
+            
+            // Reiniciar timer
+            resetTimer();
+        }
+
+        // ============================================
+        // CREACIÓN DEL TABLERO
+        // ============================================
+        function createBoard(rows, cols) {
+            const boardElement = document.getElementById('board');
+            boardElement.innerHTML = '';
+            boardElement.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+            boardElement.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+
+            // Inicializar matrices
+            gameState.board = Array(rows).fill(null).map(() => Array(cols).fill(0));
+            gameState.revealed = Array(rows).fill(null).map(() => Array(cols).fill(false));
+            gameState.flagged = Array(rows).fill(null).map(() => Array(cols).fill(false));
+
+            // Crear celdas
+            for (let row = 0; row < rows; row++) {
+                for (let col = 0; col < cols; col++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.row = row;
+                    cell.dataset.col = col;
+                    
+                    // Event listeners para clic izquierdo y derecho
+                    cell.addEventListener('click', handleCellClick);
+                    cell.addEventListener('contextmenu', handleRightClick);
+                    
+                    boardElement.appendChild(cell);
+                }
+            }
+        }
+
+        // ============================================
+        // COLOCACIÓN DE MINAS
+        // ============================================
+        function placeMines(excludeRow, excludeCol) {
+            const config = LEVELS[currentLevel];
+            
+            // Crear lista de todas las posiciones posibles (excluyendo la del primer clic)
+            const availablePositions = [];
+            for (let row = 0; row < config.rows; row++) {
+                for (let col = 0; col < config.cols; col++) {
+                    if (row !== excludeRow || col !== excludeCol) {
+                        availablePositions.push({ row, col });
+                    }
+                }
+            }
+            
+            // Mezclar aleatoriamente usando algoritmo Fisher-Yates
+            for (let i = availablePositions.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [availablePositions[i], availablePositions[j]] = [availablePositions[j], availablePositions[i]];
+            }
+            
+            // Colocar exactamente el número de minas requeridas
+            for (let i = 0; i < config.mines && i < availablePositions.length; i++) {
+                const pos = availablePositions[i];
+                gameState.board[pos.row][pos.col] = -1; // -1 representa una mina
+            }
+            
+            // Calcular números adyacentes
+            calculateAdjacentNumbers();
+        }
+
+        // ============================================
+        // CÁLCULO DE NÚMEROS ADYACENTES
+        // ============================================
+        function calculateAdjacentNumbers() {
+            const config = LEVELS[currentLevel];
+            
+            for (let row = 0; row < config.rows; row++) {
+                for (let col = 0; col < config.cols; col++) {
+                    if (gameState.board[row][col] !== -1) {
+                        let count = 0;
+                        
+                        // Revisar las 8 celdas adyacentes
+                        for (let dr = -1; dr <= 1; dr++) {
+                            for (let dc = -1; dc <= 1; dc++) {
+                                if (dr === 0 && dc === 0) continue;
+                                
+                                const newRow = row + dr;
+                                const newCol = col + dc;
+                                
+                                if (isValidCell(newRow, newCol) && gameState.board[newRow][newCol] === -1) {
+                                    count++;
+                                }
+                            }
+                        }
+                        
+                        gameState.board[row][col] = count;
+                    }
+                }
+            }
+        }
+
+        // ============================================
+        // VALIDACIÓN DE CELDAS
+        // ============================================
+        function isValidCell(row, col) {
+            const config = LEVELS[currentLevel];
+            return row >= 0 && row < config.rows && col >= 0 && col < config.cols;
+        }
+
+        // ============================================
+        // MANEJO DE CLIC IZQUIERDO
+        // ============================================
+        function handleCellClick(e) {
+            if (gameState.gameOver || gameState.gameWon) return;
+            
+            const row = parseInt(e.target.dataset.row);
+            const col = parseInt(e.target.dataset.col);
+            
+            // No revelar si está marcada con bandera
+            if (gameState.flagged[row][col]) return;
+            
+            // Si es el primer clic, colocar minas (evitando esta celda)
+            if (gameState.firstClick) {
+                placeMines(row, col);
+                gameState.firstClick = false;
+                startTimer();
+            }
+            
+            // Revelar celda
+            revealCell(row, col);
+        }
+
+        // ============================================
+        // MANEJO DE CLIC DERECHO (BANDERAS)
+        // ============================================
+        function handleRightClick(e) {
+            e.preventDefault();
+            
+            if (gameState.gameOver || gameState.gameWon) return;
+            
+            const row = parseInt(e.target.dataset.row);
+            const col = parseInt(e.target.dataset.col);
+            
+            // No marcar si ya está revelada
+            if (gameState.revealed[row][col]) return;
+            
+            // Alternar bandera
+            gameState.flagged[row][col] = !gameState.flagged[row][col];
+            
+            // Actualizar contador de minas
+            if (gameState.flagged[row][col]) {
+                gameState.minesRemaining--;
+            } else {
+                gameState.minesRemaining++;
+            }
+            
+            updateMinesCounter();
+            updateCellDisplay(row, col);
+        }
+
+        // ============================================
+        // REVELADO DE CELDAS
+        // ============================================
+        function revealCell(row, col) {
+            if (!isValidCell(row, col)) return;
+            if (gameState.revealed[row][col] || gameState.flagged[row][col]) return;
+            
+            gameState.revealed[row][col] = true;
+            const cellValue = gameState.board[row][col];
+            
+            // Si es una mina, perder
+            if (cellValue === -1) {
+                gameOver(false);
+                return;
+            }
+            
+            // Actualizar visualización
+            updateCellDisplay(row, col);
+            
+            // Si es 0, revelar automáticamente celdas adyacentes
+            if (cellValue === 0) {
+                for (let dr = -1; dr <= 1; dr++) {
+                    for (let dc = -1; dc <= 1; dc++) {
+                        if (dr === 0 && dc === 0) continue;
+                        revealCell(row + dr, col + dc);
+                    }
+                }
+            }
+            
+            // Verificar victoria
+            checkWin();
+        }
+
+        // ============================================
+        // ACTUALIZACIÓN DE VISUALIZACIÓN DE CELDAS
+        // ============================================
+        function updateCellDisplay(row, col) {
+            const cell = document.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+            if (!cell) return;
+            
+            cell.className = 'cell';
+            
+            if (gameState.flagged[row][col]) {
+                cell.classList.add('flagged');
+                cell.textContent = '🚩';
+            } else if (gameState.revealed[row][col]) {
+                cell.classList.add('revealed');
+                const value = gameState.board[row][col];
+                
+                if (value === -1) {
+                    cell.classList.add('mine');
+                    cell.textContent = '💣';
+                } else if (value > 0) {
+                    cell.textContent = value;
+                    cell.classList.add(`number-${value}`);
+                } else {
+                    cell.textContent = '';
+                }
+            } else {
+                cell.textContent = '';
+            }
+        }
+
+        // ============================================
+        // VERIFICACIÓN DE VICTORIA
+        // ============================================
+        function checkWin() {
+            const config = LEVELS[currentLevel];
+            let revealedCount = 0;
+            
+            for (let row = 0; row < config.rows; row++) {
+                for (let col = 0; col < config.cols; col++) {
+                    if (gameState.revealed[row][col]) {
+                        revealedCount++;
+                    }
+                }
+            }
+            
+            const totalCells = config.rows * config.cols;
+            const cellsWithoutMines = totalCells - config.mines;
+            
+            if (revealedCount === cellsWithoutMines) {
+                gameOver(true);
+            }
+        }
+
+        // ============================================
+        // FINALIZACIÓN DEL JUEGO
+        // ============================================
+        function gameOver(won) {
+            gameState.gameOver = true;
+            gameState.gameWon = won;
+            stopTimer();
+            
+            if (won) {
+                showGameMessage('¡Ganaste! 🎉', 'win');
+            } else {
+                showGameMessage('¡Perdiste! 💥', 'lose');
+                // Mostrar todas las minas
+                revealAllMines();
+            }
+        }
+
+        // ============================================
+        // REVELAR TODAS LAS MINAS
+        // ============================================
+        function revealAllMines() {
+            const config = LEVELS[currentLevel];
+            
+            for (let row = 0; row < config.rows; row++) {
+                for (let col = 0; col < config.cols; col++) {
+                    if (gameState.board[row][col] === -1) {
+                        gameState.revealed[row][col] = true;
+                        updateCellDisplay(row, col);
+                    }
+                }
+            }
+        }
+
+        // ============================================
+        // ACTUALIZACIÓN DE CONTADORES
+        // ============================================
+        function updateMinesCounter() {
+            document.getElementById('mines-counter').textContent = gameState.minesRemaining;
+        }
+
+        // ============================================
+        // GESTIÓN DEL TIMER
+        // ============================================
+        function resetTimer() {
+            gameState.timer = 0;
+            document.getElementById('timer').textContent = '0';
+        }
+
+        function startTimer() {
+            if (gameState.timerInterval) return;
+            
+            gameState.timerInterval = setInterval(() => {
+                gameState.timer++;
+                document.getElementById('timer').textContent = gameState.timer;
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (gameState.timerInterval) {
+                clearInterval(gameState.timerInterval);
+                gameState.timerInterval = null;
+            }
+        }
+
+        // ============================================
+        // MENSAJES DE ESTADO
+        // ============================================
+        function showGameMessage(message, type) {
+            const messageElement = document.getElementById('game-message');
+            messageElement.textContent = message;
+            messageElement.className = `game-message ${type}`;
+        }
+
+        function hideGameMessage() {
+            const messageElement = document.getElementById('game-message');
+            messageElement.classList.add('hidden');
+        }
+
+        // ============================================
+        // INICIALIZAR AL CARGAR LA PÁGINA
+        // ============================================
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
+
