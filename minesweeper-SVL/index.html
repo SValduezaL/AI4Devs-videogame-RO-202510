@@ -18,6 +18,9 @@
                 <button class="level-btn" data-level="medium">Medio<br>16×16 - 40 minas</button>
                 <button class="level-btn" data-level="hard">Difícil<br>30×16 - 99 minas</button>
             </div>
+            <button id="scoreboard-btn" class="scoreboard-btn">🏆 Mejores Tiempos</button>
+            <!-- Input oculto para cargar archivo JSON -->
+            <input type="file" id="json-file-input" accept=".json" style="display: none;">
         </div>
 
         <!-- Panel de juego -->
@@ -45,6 +48,71 @@
             <!-- Mensaje de estado del juego -->
             <div id="game-message" class="game-message hidden"></div>
         </div>
+
+        <!-- Pantalla de ScoreBoard -->
+        <div id="scoreboard-panel" class="scoreboard-panel hidden">
+            <h1>🏆 Mejores Tiempos</h1>
+            <div class="scoreboard-container">
+                <div class="scoreboard-column">
+                    <h2>Fácil</h2>
+                    <table id="scoreboard-easy" class="scoreboard-table">
+                        <thead>
+                            <tr>
+                                <th>Pos</th>
+                                <th>Nombre</th>
+                                <th>Tiempo</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="scoreboard-column">
+                    <h2>Medio</h2>
+                    <table id="scoreboard-medium" class="scoreboard-table">
+                        <thead>
+                            <tr>
+                                <th>Pos</th>
+                                <th>Nombre</th>
+                                <th>Tiempo</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="scoreboard-column">
+                    <h2>Difícil</h2>
+                    <table id="scoreboard-hard" class="scoreboard-table">
+                        <thead>
+                            <tr>
+                                <th>Pos</th>
+                                <th>Nombre</th>
+                                <th>Tiempo</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="scoreboard-actions">
+                <button id="load-json-btn" class="action-btn">📂 Cargar Archivo JSON</button>
+                <button id="download-json-btn" class="action-btn">💾 Descargar JSON</button>
+                <button id="back-to-menu-btn" class="action-btn">← Volver al Menú</button>
+            </div>
+        </div>
+
+        <!-- Modal para pedir iniciales -->
+        <div id="initials-modal" class="modal hidden">
+            <div class="modal-content">
+                <h2>¡Felicidades! 🎉</h2>
+                <p>Has completado el nivel en <span id="final-time"></span></p>
+                <p>Ingresa tus iniciales (3 letras):</p>
+                <input type="text" id="initials-input" maxlength="3" placeholder="ABC" autofocus>
+                <div class="modal-buttons">
+                    <button id="save-score-btn" class="modal-btn">Guardar</button>
+                    <button id="skip-score-btn" class="modal-btn">Omitir</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- Script con toda la lógica del juego -->
@@ -69,11 +137,16 @@
             gameWon: false,
             firstClick: true,
             minesRemaining: 0,
-            timer: 0,
+            timer: 0, // tiempo en milisegundos
             timerInterval: null
         };
 
         let currentLevel = null;
+        let scores = {
+            easy: [],
+            medium: [],
+            hard: []
+        };
 
         // ============================================
         // INICIALIZACIÓN DEL JUEGO
@@ -91,6 +164,41 @@
             document.getElementById('reset-btn').addEventListener('click', () => {
                 showLevelSelection();
             });
+
+            // Event listener para el botón de ScoreBoard
+            document.getElementById('scoreboard-btn').addEventListener('click', () => {
+                showScoreboard();
+            });
+
+            // Event listener para volver al menú desde ScoreBoard
+            document.getElementById('back-to-menu-btn').addEventListener('click', () => {
+                showLevelSelection();
+            });
+
+            // Event listeners para ScoreBoard
+            document.getElementById('download-json-btn').addEventListener('click', downloadScoresJSON);
+            document.getElementById('load-json-btn').addEventListener('click', () => {
+                document.getElementById('json-file-input').click();
+            });
+            document.getElementById('json-file-input').addEventListener('change', handleJSONFileLoad);
+
+            // Event listeners para el modal de iniciales
+            document.getElementById('save-score-btn').addEventListener('click', savePlayerScore);
+            document.getElementById('skip-score-btn').addEventListener('click', () => {
+                document.getElementById('initials-modal').classList.add('hidden');
+            });
+            document.getElementById('initials-input').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    savePlayerScore();
+                }
+            });
+            document.getElementById('initials-input').addEventListener('input', (e) => {
+                // Convertir a mayúsculas y solo letras
+                e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '');
+            });
+
+            // Intentar cargar scores al iniciar
+            loadScoresJSON();
         }
 
         // ============================================
@@ -99,12 +207,21 @@
         function showLevelSelection() {
             document.getElementById('level-selection').classList.remove('hidden');
             document.getElementById('game-panel').classList.add('hidden');
+            document.getElementById('scoreboard-panel').classList.add('hidden');
             stopTimer();
         }
 
         function showGamePanel() {
             document.getElementById('level-selection').classList.add('hidden');
             document.getElementById('game-panel').classList.remove('hidden');
+            document.getElementById('scoreboard-panel').classList.add('hidden');
+        }
+
+        function showScoreboard() {
+            document.getElementById('level-selection').classList.add('hidden');
+            document.getElementById('game-panel').classList.add('hidden');
+            document.getElementById('scoreboard-panel').classList.remove('hidden');
+            updateScoreboardDisplay();
         }
 
         // ============================================
@@ -391,7 +508,9 @@
             stopTimer();
             
             if (won) {
-                showGameMessage('¡Ganaste! 🎉', 'win');
+                // No mostrar mensaje genérico aquí, checkAndSaveScore() mostrará el mensaje apropiado
+                // Verificar si es un tiempo récord y pedir iniciales o mostrar mensaje de ánimo
+                checkAndSaveScore();
             } else {
                 showGameMessage('¡Perdiste! 💥', 'lose');
                 // Mostrar todas las minas
@@ -427,16 +546,17 @@
         // ============================================
         function resetTimer() {
             gameState.timer = 0;
-            document.getElementById('timer').textContent = '0';
+            document.getElementById('timer').textContent = formatTime(0);
         }
 
         function startTimer() {
             if (gameState.timerInterval) return;
             
+            const startTime = Date.now() - gameState.timer;
             gameState.timerInterval = setInterval(() => {
-                gameState.timer++;
-                document.getElementById('timer').textContent = gameState.timer;
-            }, 1000);
+                gameState.timer = Date.now() - startTime;
+                document.getElementById('timer').textContent = formatTime(gameState.timer);
+            }, 10); // Actualizar cada 10ms para mostrar centésimas
         }
 
         function stopTimer() {
@@ -447,17 +567,339 @@
         }
 
         // ============================================
+        // FORMATO DE TIEMPO
+        // ============================================
+        function formatTime(ms) {
+            const totalSeconds = Math.floor(ms / 1000);
+            const minutes = Math.floor(totalSeconds / 60);
+            const seconds = totalSeconds % 60;
+            const centiseconds = Math.floor((ms % 1000) / 10);
+            
+            return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}:${String(centiseconds).padStart(2, '0')}`;
+        }
+
+        // ============================================
         // MENSAJES DE ESTADO
         // ============================================
         function showGameMessage(message, type) {
             const messageElement = document.getElementById('game-message');
-            messageElement.textContent = message;
+            messageElement.innerHTML = message; // Usar innerHTML para permitir <br>
             messageElement.className = `game-message ${type}`;
+            messageElement.classList.remove('hidden');
         }
 
         function hideGameMessage() {
             const messageElement = document.getElementById('game-message');
             messageElement.classList.add('hidden');
+        }
+
+        // ============================================
+        // SISTEMA DE SCORES
+        // ============================================
+        
+        // Verificar si el tiempo es récord y pedir iniciales
+        function checkAndSaveScore() {
+            const levelScores = scores[currentLevel] || [];
+            const currentTime = gameState.timer;
+            
+            // Si hay menos de 5 scores o el tiempo es mejor que el peor, es récord
+            if (levelScores.length < 5 || currentTime < levelScores[levelScores.length - 1].time) {
+                // Es un tiempo récord - pedir iniciales
+                document.getElementById('final-time').textContent = formatTime(currentTime);
+                document.getElementById('initials-input').value = '';
+                document.getElementById('initials-modal').classList.remove('hidden');
+                document.getElementById('initials-input').focus();
+            } else {
+                // Ganó pero no está en Top 5 - mensaje motivacional
+                showEncouragementMessage(currentTime);
+            }
+        }
+
+        // Mostrar mensaje de ánimo cuando gana pero no está en Top 5
+        function showEncouragementMessage(time) {
+            const levelScores = scores[currentLevel] || [];
+            const worstTime = levelScores.length > 0 ? levelScores[levelScores.length - 1].time : Infinity;
+            const timeDifference = worstTime - time;
+            
+            let message = `¡Excelente trabajo! 🎉<br>Completaste el nivel en ${formatTime(time)}<br><br>`;
+            
+            if (levelScores.length === 5) {
+                // Hay 5 scores, mostrar cuánto falta para entrar
+                const timeNeeded = worstTime - time;
+                if (timeNeeded > 0) {
+                    message += `¡Sigue intentando! Te faltan ${formatTime(timeNeeded)} para entrar en el Top 5. 💪<br>¡Tú puedes lograrlo! ⭐`;
+                } else {
+                    message += `¡Estás muy cerca! Sigue practicando para entrar en el Top 5. 🚀`;
+                }
+            } else {
+                message += `¡Sigue intentando para entrar en el Top 5! 💪<br>¡Tú puedes lograrlo! ⭐`;
+            }
+            
+            showGameMessage(message, 'encouragement');
+        }
+
+        // Guardar score del jugador
+        function savePlayerScore() {
+            const initials = document.getElementById('initials-input').value.toUpperCase().trim();
+            
+            if (initials.length !== 3 || !/^[A-Z]{3}$/.test(initials)) {
+                alert('Por favor, ingresa exactamente 3 letras.');
+                return;
+            }
+
+            const currentTime = gameState.timer;
+            const levelScores = scores[currentLevel] || [];
+            
+            // Añadir nuevo score
+            levelScores.push({ name: initials, time: currentTime });
+            
+            // Ordenar por tiempo (menor es mejor)
+            levelScores.sort((a, b) => a.time - b.time);
+            
+            // Mantener solo los 5 mejores
+            scores[currentLevel] = levelScores.slice(0, 5);
+            
+            // Encontrar la posición final del jugador
+            const finalPosition = scores[currentLevel].findIndex(score => 
+                score.name === initials && score.time === currentTime
+            ) + 1;
+            
+            // Guardar en JSON
+            saveScoresJSON();
+            
+            // Cerrar modal
+            document.getElementById('initials-modal').classList.add('hidden');
+            
+            // Mostrar mensaje con la posición
+            showPositionMessage(finalPosition, currentTime);
+        }
+
+        // Mostrar mensaje con la posición final del jugador
+        function showPositionMessage(position, time) {
+            const positionEmojis = {
+                1: '🥇',
+                2: '🥈',
+                3: '🥉',
+                4: '4️⃣',
+                5: '5️⃣'
+            };
+            
+            const emoji = positionEmojis[position] || '🏆';
+            const positionText = position === 1 ? '1ª posición' : 
+                                position === 2 ? '2ª posición' :
+                                position === 3 ? '3ª posición' :
+                                position === 4 ? '4ª posición' :
+                                '5ª posición';
+            
+            let message = '';
+            if (position === 1) {
+                message = `¡INCREÍBLE! 🎉<br>Has quedado en ${positionText} ${emoji}<br>Tiempo: ${formatTime(time)}<br><br>¡Eres el mejor! 👑`;
+            } else if (position <= 3) {
+                message = `¡Felicidades! 🎉<br>Has quedado en ${positionText} ${emoji}<br>Tiempo: ${formatTime(time)}<br><br>¡Excelente trabajo! ⭐`;
+            } else {
+                message = `¡Bien hecho! 🎉<br>Has quedado en ${positionText} ${emoji}<br>Tiempo: ${formatTime(time)}<br><br>¡Sigue así! 💪`;
+            }
+            
+            showGameMessage(message, 'win');
+        }
+
+        // ============================================
+        // GESTIÓN DE ARCHIVO JSON
+        // ============================================
+        
+        // Cargar scores desde JSON (intentar automáticamente)
+        async function loadScoresJSON() {
+            try {
+                // Intentar cargar desde archivo en la misma carpeta
+                const response = await fetch('scores.json');
+                if (response.ok) {
+                    const data = await response.json();
+                    
+                    // Validar formato
+                    if (validateScoresFormat(data)) {
+                        // Normalizar y sobreescribir scores
+                        scores = normalizeScores(data);
+                        updateScoreboardDisplay();
+                        return;
+                    } else {
+                        console.warn('El archivo scores.json no tiene el formato correcto. Se inicializará con scores vacíos.');
+                    }
+                }
+            } catch (error) {
+                // Si falla (archivo no existe o se abre con file://), usar scores vacíos
+                console.log('No se pudo cargar scores.json automáticamente. Usa el botón "Cargar Archivo JSON" si tienes un archivo guardado.');
+            }
+            
+            // Inicializar con estructura vacía si no se pudo cargar o el formato es inválido
+            scores = {
+                easy: [],
+                medium: [],
+                hard: []
+            };
+        }
+
+        // Manejar carga manual de archivo JSON
+        function handleJSONFileLoad(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    
+                    // Validar formato del JSON
+                    if (!validateScoresFormat(data)) {
+                        alert('El archivo JSON no tiene el formato correcto.\n\nDebe contener:\n- Propiedades: easy, medium, hard\n- Cada propiedad debe ser un array\n- Cada elemento debe tener: name (string) y time (número)');
+                        return;
+                    }
+                    
+                    // Limpiar y normalizar los datos
+                    const normalizedScores = normalizeScores(data);
+                    
+                    // Sobreescribir completamente los scores existentes
+                    scores = normalizedScores;
+                    
+                    // Actualizar visualización
+                    updateScoreboardDisplay();
+                    
+                    // Mostrar confirmación
+                    const totalScores = scores.easy.length + scores.medium.length + scores.hard.length;
+                    alert(`Scores cargados correctamente.\n\nTotal de tiempos cargados:\n- Fácil: ${scores.easy.length}\n- Medio: ${scores.medium.length}\n- Difícil: ${scores.hard.length}\n\nTotal: ${totalScores} tiempos`);
+                } catch (error) {
+                    alert('Error al leer el archivo JSON:\n\n' + error.message);
+                }
+            };
+            reader.readAsText(file);
+            
+            // Limpiar input para permitir cargar el mismo archivo de nuevo
+            event.target.value = '';
+        }
+
+        // Validar formato de los scores
+        function validateScoresFormat(data) {
+            // Verificar que sea un objeto
+            if (!data || typeof data !== 'object' || Array.isArray(data)) {
+                return false;
+            }
+            
+            // Verificar que tenga las propiedades requeridas
+            if (!data.easy || !data.medium || !data.hard) {
+                return false;
+            }
+            
+            // Verificar que cada propiedad sea un array
+            if (!Array.isArray(data.easy) || !Array.isArray(data.medium) || !Array.isArray(data.hard)) {
+                return false;
+            }
+            
+            // Verificar cada elemento de cada array
+            const levels = ['easy', 'medium', 'hard'];
+            for (const level of levels) {
+                for (const score of data[level]) {
+                    // Verificar que sea un objeto
+                    if (!score || typeof score !== 'object' || Array.isArray(score)) {
+                        return false;
+                    }
+                    
+                    // Verificar que tenga name y time
+                    if (!score.name || !score.hasOwnProperty('time')) {
+                        return false;
+                    }
+                    
+                    // Verificar tipos
+                    if (typeof score.name !== 'string' || typeof score.time !== 'number') {
+                        return false;
+                    }
+                    
+                    // Verificar que time sea un número válido y positivo
+                    if (isNaN(score.time) || score.time < 0) {
+                        return false;
+                    }
+                }
+            }
+            
+            return true;
+        }
+
+        // Normalizar y limpiar los scores
+        function normalizeScores(data) {
+            const normalized = {
+                easy: [],
+                medium: [],
+                hard: []
+            };
+            
+            const levels = ['easy', 'medium', 'hard'];
+            
+            for (const level of levels) {
+                // Filtrar y normalizar cada score
+                const levelScores = data[level]
+                    .map(score => ({
+                        name: String(score.name).toUpperCase().trim().substring(0, 3), // Asegurar 3 letras mayúsculas
+                        time: Math.max(0, Math.floor(Number(score.time))) // Asegurar número entero positivo
+                    }))
+                    .filter(score => score.name.length === 3 && /^[A-Z]{3}$/.test(score.name)) // Solo nombres válidos
+                    .sort((a, b) => a.time - b.time) // Ordenar por tiempo
+                    .slice(0, 5); // Mantener solo los 5 mejores
+                
+                normalized[level] = levelScores;
+            }
+            
+            return normalized;
+        }
+
+        // Guardar scores a JSON (descargar archivo)
+        function saveScoresJSON() {
+            // Los scores ya están actualizados en la variable scores
+            // Esta función se llama después de guardar un nuevo score
+            updateScoreboardDisplay();
+        }
+
+        // Descargar archivo JSON con los scores
+        function downloadScoresJSON() {
+            const dataStr = JSON.stringify(scores, null, 2);
+            const dataBlob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(dataBlob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'scores.json';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        // ============================================
+        // ACTUALIZACIÓN DE SCOREBOARD
+        // ============================================
+        
+        function updateScoreboardDisplay() {
+            const levels = ['easy', 'medium', 'hard'];
+            const levelNames = { easy: 'Fácil', medium: 'Medio', hard: 'Difícil' };
+            
+            levels.forEach(level => {
+                const tableBody = document.querySelector(`#scoreboard-${level} tbody`);
+                tableBody.innerHTML = '';
+                
+                const levelScores = scores[level] || [];
+                
+                if (levelScores.length === 0) {
+                    const row = document.createElement('tr');
+                    row.innerHTML = '<td colspan="3" class="no-scores">Sin tiempos registrados</td>';
+                    tableBody.appendChild(row);
+                } else {
+                    levelScores.forEach((score, index) => {
+                        const row = document.createElement('tr');
+                        row.innerHTML = `
+                            <td>${index + 1}</td>
+                            <td>${score.name}</td>
+                            <td>${formatTime(score.time)}</td>
+                        `;
+                        tableBody.appendChild(row);
+                    });
+                }
+            });
         }
 
         // ============================================

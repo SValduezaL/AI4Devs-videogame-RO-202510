@@ -117,3 +117,33 @@ Please prioritize functionality, readability of code, and adherence to the game 
 ## 02 - Prompt CORRECCIÓN número de minas en el tablero (LLM Cursor Auto)
 
 He hecho una partida en nivel medio y me han aparecido 41 minas en vez de 40. Verifica el código para que el número de minas coincida exactamente con el nivel seleccionado, y se pongan siempre aleatoriamente.
+
+## 03 - Prompts FEATURE SCOREBOARD
+
+### 1er promt:
+
+Implementa las sigueintes mejoras al juego:
+Muestra el cronómetro del juego en mm:ss:ms.
+Añade una tabla de los Mejores 5 Tiempos de forma que cuando alguien supere el juego en un nivel se le pregunte las iniciales de su nombre (máximo 3 letras, las cuales siempre se anotan en mayúsculas). Sólo se pueden guardar los 5 mejores tiempos por nivel de juego.
+Añade un botón en la pantalla inicial para ver la pantalla de Scoreboard, la cual debe mostrar en 3 columnas disintas los primeros 5 clasificados para cada uno de los 3 niveles con Nombre - Tiempo.
+Planifica cómo vas a guardar los tiempos, siguiendo las mejores prácticas, con la premisa de evitar la instalación de librerias auxiliares, y busca mi autorización antes de hacer los cambios.
+
+### 2o prompt:
+
+¿se guarda la información si cierro el navegador? O cada vez que abra el juego en un navegador se restaura el ScoreBoard
+
+### 3er prompt:
+
+¿Y si utilizamos un archivo de scoreboards que esté alojado en la misma carpeta de index.html?
+
+### Prompt final de esta Feature:
+
+Implementa la opción 2 con archivo JSON, el cual busque y lea desde la misma carpeta desde donde se abre el index.html, y añade un botón en la pantalla de ScoreBoard para realizar la descarga de dicho fichero json con los datos actualizados de la partida.
+
+### Prompt de REFINAMIENTO de la Feature:
+
+Refina esta feature de Scoreboard para que, cuando el jugador acabe dentro de los primeras 5 posiciones en el nivel jugado, no sólo se le felicite sino que también se le indique en qué posición ha quedado. Y si supera el nivel pero no se clasifica dentro de los 5 primeros, se lance un mensaje de superación personal para seguir intentándolo y hasta quedar dentro de los Top-5, súper positivo.
+
+### Prompt de CORRECCIÓN en la Carga de Scores:
+
+Al cargar un archivo json con los scores no sustituyo al existente. Comprueba el código para que se pueda cargar y sobreescribir la infromación, verificando primero que tenga el formato adecuado
